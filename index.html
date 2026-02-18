@@ -68,6 +68,25 @@
       user-select:none;
       white-space:nowrap;
     }
+    .lang{
+      display:flex; gap:8px; align-items:center; justify-content:flex-end;
+      margin-left:auto;
+    }
+    .lang button{
+      border:1px solid rgba(255,255,255,.28);
+      background: rgba(0,0,0,.12);
+      color: rgba(255,255,255,.95);
+      padding:7px 10px;
+      border-radius:999px;
+      cursor:pointer;
+      font-weight:900;
+      letter-spacing:.02em;
+    }
+    .lang button.active{
+      background: rgba(255,255,255,.14);
+      border-color: rgba(255,255,255,.45);
+    }
+
     canvas{
       width:100%;
       height:auto;
@@ -105,6 +124,38 @@
     button:active{ transform: scale(.98); }
     .primary{ background: rgba(255,47,90,.20); border-color: rgba(255,47,90,.45); }
     .primary:hover{ background: rgba(255,47,90,.30); border-color: rgba(255,47,90,.60); }
+
+    .toast{
+      position:absolute;
+      left:18px;
+      right:18px;
+      bottom:92px;
+      display:flex;
+      justify-content:center;
+      pointer-events:none;
+      z-index:5;
+    }
+    .toast .bubble{
+      max-width: min(760px, 96%);
+      padding:10px 14px;
+      border-radius: 999px;
+      background: rgba(0,0,0,.28);
+      border:1px solid rgba(255,255,255,.18);
+      box-shadow: 0 18px 60px rgba(0,0,0,.35);
+      backdrop-filter: blur(10px);
+      color: rgba(255,255,255,.95);
+      font-size: 13.5px;
+      line-height: 1.3;
+      opacity:0;
+      transform: translateY(6px);
+      transition: opacity .18s ease, transform .18s ease;
+      text-align:center;
+      white-space: normal;
+    }
+    .toast .bubble.show{
+      opacity:1;
+      transform: translateY(0);
+    }
   </style>
 </head>
 
@@ -113,18 +164,28 @@
     <section class="card">
       <div class="topbar"></div>
 
+      <div class="toast" aria-live="polite" aria-atomic="true">
+        <div class="bubble" id="toast"></div>
+      </div>
+
       <header>
         <div class="title">
-          <h1>Clara Runner</h1>
-          <p>
+          <h1 id="uiTitle">Clara Runner</h1>
+          <p id="uiDesc">
             Left/Right: change lane. Space: start, jump, restart. P: pause.
             Flowers give points + combo. Soufiane gives a second life (max 2).
           </p>
         </div>
-        <div class="chips">
-          <span class="chip">Left/Right: lane</span>
-          <span class="chip">Space: start/jump/restart</span>
-          <span class="chip">P: pause</span>
+
+        <div class="chips" style="gap:10px;">
+          <span class="chip" id="chip1">Left/Right: lane</span>
+          <span class="chip" id="chip2">Space: start/jump/restart</span>
+          <span class="chip" id="chip3">P: pause</span>
+
+          <div class="lang" title="Language">
+            <button id="btnFR" class="active">FR</button>
+            <button id="btnCA">CA</button>
+          </div>
         </div>
       </header>
 
@@ -142,12 +203,13 @@
 
   <script>
     // bump if cache issues
-    const ASSET_VERSION = "v61";
+    const ASSET_VERSION = "v62";
 
     const ASSETS = {
       clara: `clara.png?${ASSET_VERSION}`,
       fleurs: `fleurs.png?${ASSET_VERSION}`,
       soufiane: `soufiane.png?${ASSET_VERSION}`,
+      soufianeProtectClara: `soufianeprotectclara.png?${ASSET_VERSION}`,
       obstacleCandidates: [
         `ahmed.png?${ASSET_VERSION}`,
         `badvibes.png?${ASSET_VERSION}`,
@@ -162,12 +224,167 @@
       hint: document.getElementById("hint"),
       btnRestart: document.getElementById("btnRestart"),
       btnMusic: document.getElementById("btnMusic"),
+      toast: document.getElementById("toast"),
+
+      uiTitle: document.getElementById("uiTitle"),
+      uiDesc: document.getElementById("uiDesc"),
+      chip1: document.getElementById("chip1"),
+      chip2: document.getElementById("chip2"),
+      chip3: document.getElementById("chip3"),
+      btnFR: document.getElementById("btnFR"),
+      btnCA: document.getElementById("btnCA"),
     };
 
     const W = canvas.width, H = canvas.height;
 
-    const BEST_KEY = "clara_runner_best_v61";
+    const BEST_KEY = "clara_runner_best_v62";
     let best = Number(localStorage.getItem(BEST_KEY) || 0);
+
+    // ------- i18n (FR + Català) -------
+    const I18N = {
+      fr: {
+        title: "Clara Runner",
+        desc: "Gauche/Droite : changer de voie. Espace : démarrer, sauter, recommencer. P : pause. Les fleurs donnent des points + combo. Soufiane donne une deuxième vie (max 2).",
+        chip1: "Gauche/Droite : voie",
+        chip2: "Espace : start/saut/restart",
+        chip3: "P : pause",
+        restartBtn: "Restart",
+        musicPlay: "Play music",
+        musicStop: "Stop music",
+        overlays: {
+          startTitle: "Appuie sur Espace pour démarrer",
+          startSub: "Gauche/Droite : voie. Espace : sauter. P : pause.",
+          pausedTitle: "Pause",
+          pausedSub: "Appuie sur P pour reprendre",
+          overTitle: "Game Over",
+          overSub: "Appuie sur Espace pour recommencer"
+        },
+        hud: {
+          flowers: "Fleurs",
+          score: "Score",
+          best: "Record",
+          level: "Niveau",
+          mult: "Multiplicateur",
+          lives: "Vies",
+          protected: "Protégée"
+        },
+        tags: {
+          clara: "Clara",
+          claraProtected: "Clara (protégée)",
+          ahmed: "Ahmed",
+          soufiane: "Soufiane"
+        },
+        toast: {
+          protected: "Tu es protégée par ton héros : Soufiane.",
+          alreadyProtected: "Soufiane dit : tu es déjà au max, mais je prends quand même le crédit.",
+          flowerNice: [
+            "Fleur ramassée. Style impeccable.",
+            "Une fleur de plus. Ça devient sérieux.",
+            "Combo propre. Très propre.",
+            "Ça sent la victoire (et les fleurs)."
+          ],
+          shieldUsed: [
+            "Bouclier consommé. Soufiane a fait le taf.",
+            "Impact absorbé. Sauvetage propre.",
+            "Tu es passée à ça. Merci Soufiane."
+          ],
+          gameOver: [
+            "Fin de run. Prochaine tentative : encore plus forte.",
+            "Game over. Mais les vibes restent bonnes.",
+            "On recommence ? Cette fois, record."
+          ]
+        }
+      },
+      ca: {
+        title: "Clara Runner",
+        desc: "Esquerra/Dreta: canviar de carril. Espai: començar, saltar, reiniciar. P: pausa. Les flors donen punts + combo. Soufiane dona una segona vida (màx 2).",
+        chip1: "Esquerra/Dreta: carril",
+        chip2: "Espai: start/salt/restart",
+        chip3: "P: pausa",
+        restartBtn: "Reiniciar",
+        musicPlay: "Música",
+        musicStop: "Atura música",
+        overlays: {
+          startTitle: "Prem Espai per començar",
+          startSub: "Esquerra/Dreta: carril. Espai: saltar. P: pausa.",
+          pausedTitle: "Pausa",
+          pausedSub: "Prem P per continuar",
+          overTitle: "Fi de partida",
+          overSub: "Prem Espai per reiniciar"
+        },
+        hud: {
+          flowers: "Flors",
+          score: "Punts",
+          best: "Rècord",
+          level: "Nivell",
+          mult: "Multiplicador",
+          lives: "Vides",
+          protected: "Protegida"
+        },
+        tags: {
+          clara: "Clara",
+          claraProtected: "Clara (protegida)",
+          ahmed: "Ahmed",
+          soufiane: "Soufiane"
+        },
+        toast: {
+          protected: "Has quedat protegida pel teu heroi: Soufiane.",
+          alreadyProtected: "Soufiane diu: ja tens el màxim… però igualment ho celebro.",
+          flowerNice: [
+            "Flor recollida. Elegant.",
+            "Una flor més. Això va bé.",
+            "Combo net. Molt net.",
+            "Això fa olor de victòria."
+          ],
+          shieldUsed: [
+            "Escut consumit. Soufiane ha complert.",
+            "Cop absorbit. Salvament net.",
+            "Has passat per mil·límetres. Gràcies Soufiane."
+          ],
+          gameOver: [
+            "Fi del run. La següent: encara millor.",
+            "Fi de partida. Però les vibes són bones.",
+            "Repetim? Aquest cop, rècord."
+          ]
+        }
+      }
+    };
+
+    let lang = "fr";
+    function t(path){
+      const parts = path.split(".");
+      let cur = I18N[lang];
+      for (const p of parts) cur = cur?.[p];
+      return cur;
+    }
+    function setLang(next){
+      lang = next;
+      ui.btnFR.classList.toggle("active", lang === "fr");
+      ui.btnCA.classList.toggle("active", lang === "ca");
+
+      ui.uiTitle.textContent = t("title");
+      ui.uiDesc.textContent = t("desc");
+      ui.chip1.textContent = t("chip1");
+      ui.chip2.textContent = t("chip2");
+      ui.chip3.textContent = t("chip3");
+      ui.btnRestart.textContent = t("restartBtn");
+      ui.btnMusic.textContent = audio.paused ? t("musicPlay") : t("musicStop");
+
+      // also refresh hint text if it was only about audio
+      // (assets hint remains correct)
+    }
+
+    ui.btnFR.addEventListener("click", ()=> setLang("fr"));
+    ui.btnCA.addEventListener("click", ()=> setLang("ca"));
+
+    // ------- Toast -------
+    let toastTimer = 0;
+    function showToast(msg, seconds=2.2){
+      ui.toast.textContent = msg;
+      ui.toast.classList.add("show");
+      toastTimer = seconds;
+    }
+    function pick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
 
     // Audio
     const audio = new Audio();
@@ -188,12 +405,13 @@
       });
     }
 
-    const IMG = { clara:null, fleurs:null, soufiane:null, obstacle:null, obstacleSrc:"" };
+    const IMG = { clara:null, fleurs:null, soufiane:null, soufianeProtectClara:null, obstacle:null, obstacleSrc:"" };
 
     async function loadAssets(){
       const rClara = await loadImage(ASSETS.clara);
       const rFleurs = await loadImage(ASSETS.fleurs);
       const rSouf = await loadImage(ASSETS.soufiane);
+      const rProtect = await loadImage(ASSETS.soufianeProtectClara);
 
       let rObs = null;
       for (const s of ASSETS.obstacleCandidates){
@@ -205,6 +423,7 @@
       IMG.clara = rClara.ok ? rClara.img : null;
       IMG.fleurs = rFleurs.ok ? rFleurs.img : null;
       IMG.soufiane = rSouf.ok ? rSouf.img : null;
+      IMG.soufianeProtectClara = rProtect.ok ? rProtect.img : null;
       IMG.obstacle = rObs.ok ? rObs.img : null;
       IMG.obstacleSrc = rObs.ok ? rObs.src : "";
 
@@ -212,6 +431,7 @@
       if (!IMG.clara) problems.push("Missing clara.png");
       if (!IMG.fleurs) problems.push("Missing fleurs.png");
       if (!IMG.soufiane) problems.push("Missing soufiane.png");
+      if (!IMG.soufianeProtectClara) problems.push("Missing soufianeprotectclara.png");
       if (!IMG.obstacle) problems.push("Missing obstacle image (ahmed/badvibes/obstacle)");
 
       ui.hint.textContent = problems.length ? problems.join(" | ") : ("Obstacle loaded: " + IMG.obstacleSrc.split("?")[0]);
@@ -230,8 +450,8 @@
     const laneIndex = (lane) => lane === -1 ? 0 : (lane === 0 ? 1 : 2);
 
     function roadWAt(y){
-      const t = (y - road.topY) / (road.botY - road.topY);
-      return road.topW + t*(road.botW - road.topW);
+      const tt = (y - road.topY) / (road.botY - road.topY);
+      return road.topW + tt*(road.botW - road.topW);
     }
     function roadLeftAt(y){
       const w = roadWAt(y);
@@ -244,7 +464,7 @@
       return left + lw*(laneIndex(lane) + 0.5);
     }
 
-    // IMPORTANT: force "already separated lanes" at spawn (avoid center-looking spawn)
+    // force separation at spawn so lanes look separate
     const SPAWN_SEPARATION_Y = road.topY + 170;
     function entityX(lane, y){
       return laneX(lane, Math.max(y, SPAWN_SEPARATION_Y));
@@ -253,13 +473,13 @@
     // Helpers
     function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
     function rand(a,b){ return a + Math.random()*(b-a); }
-    function lerp(a,b,t){ return a + (b-a)*t; }
+    function lerp(a,b,tt){ return a + (b-a)*tt; }
     function circleHit(ax, ay, ar, bx, by, br){
       const dx = ax-bx, dy = ay-by;
       return (dx*dx + dy*dy) <= (ar+br)*(ar+br);
     }
 
-    // Game state (easier + soufiane more likely)
+    // Game state
     const game = {
       state: "start",
       lastT: performance.now(),
@@ -285,9 +505,10 @@
 
       lastLifeGainTime: -999,
       hudPulse: 0,
+      lastLifeSpawnAttempt: 0,
 
-      // guarantee a Soufiane sometimes (if still 1 life)
-      lastLifeSpawnAttempt: 0
+      // chat throttle
+      lastFlowerToastAt: -999
     };
 
     // Player
@@ -310,7 +531,6 @@
       jumpPower: 1080,
     };
 
-    // Entities
     let obstacles = [];
     let pickups = []; // {type:"flower"|"life", lane, y}
 
@@ -364,6 +584,7 @@
       game.hudPulse = 0;
       game.timeAlive = 0;
       game.lastLifeSpawnAttempt = 0;
+      game.lastFlowerToastAt = -999;
 
       player.lane = 0;
       player.x = laneX(0, player.y);
@@ -373,6 +594,9 @@
       player.vz = 0;
 
       if (toPlay) game.state = "play";
+
+      ui.toast.classList.remove("show");
+      toastTimer = 0;
     }
 
     function onHit(){
@@ -384,6 +608,9 @@
         game.shake = 10;
         game.combo = 0;
         game.mult = 1.0;
+
+        showToast(pick(t("toast.shieldUsed")), 2.2);
+
         obstacles = obstacles.filter(o => o.y < road.topY + 40 || o.y > player.y + 90);
         return;
       }
@@ -395,6 +622,9 @@
         best = game.score;
         localStorage.setItem(BEST_KEY, String(best));
       }
+
+      const extra = ` (${t("hud.flowers")}: ${game.flowers}, ${t("hud.score")}: ${game.score})`;
+      showToast(pick(t("toast.gameOver")) + extra, 3.2);
     }
 
     window.addEventListener("keydown", (e) => {
@@ -412,6 +642,7 @@
 
         if (game.state === "start"){
           game.state = "play";
+          showToast(lang === "fr" ? "Bonne chance. Fais un record." : "Sort. Fes un rècord.", 2.0);
           return;
         }
         if (game.state === "over"){
@@ -433,23 +664,22 @@
         return;
       }
       if (audio.paused){
-        try { await audio.play(); ui.btnMusic.textContent = "Stop music"; }
+        try { await audio.play(); ui.btnMusic.textContent = t("musicStop"); }
         catch { ui.hint.textContent = "Click again to enable audio"; }
       } else {
         audio.pause();
-        ui.btnMusic.textContent = "Play music";
+        ui.btnMusic.textContent = t("musicPlay");
       }
     });
 
-    // Easier ramp
     function updateDifficulty(dt){
       game.timeAlive += dt;
 
       game.level = clamp(1 + Math.floor(game.timeAlive / 14), 1, 60);
 
-      const k = clamp(game.timeAlive / 110, 0, 1); // slower ramp
-      game.speed = 240 + k * 340;                  // 240 -> 580
-      game.spawnEvery = 1.08 - k * 0.32;           // 1.08 -> 0.76
+      const k = clamp(game.timeAlive / 110, 0, 1);
+      game.speed = 240 + k * 340;         // 240 -> 580
+      game.spawnEvery = 1.08 - k * 0.32;  // 1.08 -> 0.76
 
       const targetMult = 1 + clamp(game.combo / 18, 0, 2.8);
       game.mult = lerp(game.mult, targetMult, 0.07);
@@ -463,16 +693,13 @@
       const l1 = lanes[Math.floor(Math.random()*3)];
       let l2 = l1; while (l2 === l1) l2 = lanes[Math.floor(Math.random()*3)];
 
-      // Spawn Ahmed directly "already in lane"
       obstacles.push({ lane:l1, y: road.topY - 80, r:16 });
 
-      // double obstacles: even rarer
       const pDouble = clamp(0.02 + (lvl-14)*0.010, 0, 0.22);
       if (lvl >= 16 && Math.random() < pDouble){
         obstacles.push({ lane:l2, y: road.topY - 135, r:16 });
       }
 
-      // two-lane block: very rare and late
       const pTwoBlocked = clamp(0 + (lvl-34)*0.005, 0, 0.08);
       if (lvl >= 36 && Math.random() < pTwoBlocked){
         const safe = lanes[Math.floor(Math.random()*3)];
@@ -490,7 +717,7 @@
         }
       }
 
-      // Soufiane life: more common + guarantee logic also below
+      // Soufiane life
       const lifeCooldownOk = (game.t - game.lastLifeGainTime) > 6.0;
       if (lvl >= 8 && lifeCooldownOk && Math.random() < 0.16){
         const lane = lanes[Math.floor(Math.random()*3)];
@@ -539,6 +766,11 @@
       if (game.invuln > 0) game.invuln = Math.max(0, game.invuln - dt);
       if (game.shake > 0) game.shake = Math.max(0, game.shake - 40*dt);
       if (game.hudPulse > 0) game.hudPulse = Math.max(0, game.hudPulse - dt);
+
+      if (toastTimer > 0){
+        toastTimer -= dt;
+        if (toastTimer <= 0) ui.toast.classList.remove("show");
+      }
     }
 
     function updateWorld(dt){
@@ -553,7 +785,6 @@
         spawnPattern();
       }
 
-      // sometimes guarantee a Soufiane if too rare
       maybeGuaranteeLife();
 
       // Obstacles
@@ -561,12 +792,10 @@
         const o = obstacles[i];
         o.y += game.speed * dt;
 
-        // JUMP FIX: you are only hittable when close to ground
-        const hittable = (player.z < 42) && (game.invuln <= 0); // was 74 -> now much easier
+        const hittable = (player.z < 42) && (game.invuln <= 0);
         const ox = entityX(o.lane, o.y);
         const py = player.y - player.z;
 
-        // smaller hitbox during jump transition as well
         const pr = player.jumping ? player.r*0.68 : player.r*0.82;
 
         if (hittable && circleHit(player.x, py, pr, ox, o.y, (o.r||18)*0.82)){
@@ -599,15 +828,24 @@
             game.score += bonus;
             game.hudPulse = 0.30;
 
+            // cute, but not spammy
+            if ((game.t - game.lastFlowerToastAt) > 3.2 && Math.random() < 0.28){
+              showToast(pick(t("toast.flowerNice")), 1.8);
+              game.lastFlowerToastAt = game.t;
+            }
+
           } else {
+            // life
             if (game.lives < 2){
               game.lives = 2;
               game.invuln = Math.max(game.invuln, 0.45);
               game.lastLifeGainTime = game.t;
               game.hudPulse = 0.40;
+              showToast(t("toast.protected"), 2.4);
             } else {
               game.score += 250;
               game.lastLifeGainTime = game.t;
+              showToast(t("toast.alreadyProtected"), 2.2);
             }
           }
 
@@ -617,13 +855,12 @@
         if (p.y > H + 170) pickups.splice(i,1);
       }
 
-      // Combo decay
       if (game.t - game.lastFlowerTime > 1.7){
         game.combo = Math.max(0, game.combo - dt*1.0);
       }
     }
 
-    // Drawing
+    // Drawing helpers
     function roundRect(x, y, w, h, r){
       const rr = Math.min(r, w/2, h/2);
       ctx.beginPath();
@@ -700,7 +937,6 @@
 
       ctx.save();
 
-      // sidewalks glow
       ctx.globalAlpha = 0.22;
       ctx.fillStyle = "rgba(255,255,255,1)";
       ctx.beginPath();
@@ -720,7 +956,6 @@
       ctx.fill();
       ctx.globalAlpha = 1;
 
-      // sidewalk main
       ctx.fillStyle = "rgba(255,255,255,.10)";
       ctx.beginPath();
       ctx.moveTo(topL.x - 12, topL.y);
@@ -738,7 +973,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // road
       ctx.fillStyle = "rgba(0,0,0,.20)";
       ctx.beginPath();
       ctx.moveTo(topL.x, topL.y);
@@ -748,7 +982,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // edge
       ctx.strokeStyle = "rgba(255,255,255,.22)";
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -759,7 +992,6 @@
       ctx.closePath();
       ctx.stroke();
 
-      // dashes
       ctx.strokeStyle = "rgba(255,255,255,.26)";
       ctx.lineWidth = 2;
       const dash = 22, gap = 18;
@@ -836,25 +1068,20 @@
         ctx.beginPath(); ctx.arc(x,o.y,r,0,Math.PI*2); ctx.fill();
         ctx.restore();
       }
-      drawNameTag("Ahmed", x, o.y, r);
+      drawNameTag(t("tags.ahmed"), x, o.y, r);
     }
 
-    function drawLifeHighlight(x, y, r, blink){
-      // green ring + blink + glow
+    function drawLifeHighlight(x, y, r){
       const pulse = 0.55 + 0.45*Math.sin(game.t*10);
-      const a = blink ? pulse : 0.9;
-
       ctx.save();
-      // glow
-      ctx.globalAlpha = 0.22 * a;
+      ctx.globalAlpha = 0.22 * pulse;
       const g = ctx.createRadialGradient(x, y, r*0.2, x, y, r*2.4);
-      g.addColorStop(0, "rgba(34,197,94,.45)");
+      g.addColorStop(0, "rgba(34,197,94,.50)");
       g.addColorStop(1, "rgba(34,197,94,0)");
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(x, y, r*2.3, 0, Math.PI*2); ctx.fill();
 
-      // ring
-      ctx.globalAlpha = 0.85 * a;
+      ctx.globalAlpha = 0.85 * pulse;
       ctx.strokeStyle = "rgba(34,197,94,1)";
       ctx.lineWidth = 4;
       ctx.beginPath(); ctx.arc(x, y, r*1.15, 0, Math.PI*2); ctx.stroke();
@@ -864,14 +1091,11 @@
     function drawPickup(p){
       const persp = (p.y - road.topY) / (road.botY - road.topY);
       const r = 10 + persp*16;
-
       const x = entityX(p.lane, p.y);
 
       if (p.type === "life"){
-        const blink = true;
-        drawLifeHighlight(x, p.y, r, blink);
+        drawLifeHighlight(x, p.y, r);
       } else {
-        // flower glow (soft)
         ctx.save();
         ctx.globalAlpha = 0.16;
         const g = ctx.createRadialGradient(x, p.y, r*0.2, x, p.y, r*2.0);
@@ -889,7 +1113,6 @@
           ctx.beginPath(); ctx.arc(x,p.y,r,0,Math.PI*2); ctx.fill(); ctx.restore();
         }
       } else {
-        // blink the Soufiane icon too
         const pulse = 0.55 + 0.45*Math.sin(game.t*12 + (p.blinkPhase||0));
         ctx.save();
         ctx.globalAlpha = 0.55 + 0.45*pulse;
@@ -900,8 +1123,25 @@
         }
         ctx.restore();
 
-        drawNameTag("Soufiane", x, p.y, r);
+        drawNameTag(t("tags.soufiane"), x, p.y, r);
       }
+    }
+
+    function drawProtectionAura(x, y, r){
+      const pulse = 0.55 + 0.45*Math.sin(game.t*8);
+      ctx.save();
+      ctx.globalAlpha = 0.18 * pulse;
+      const g = ctx.createRadialGradient(x, y, r*0.3, x, y, r*2.7);
+      g.addColorStop(0, "rgba(34,197,94,.45)");
+      g.addColorStop(1, "rgba(34,197,94,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, r*2.6, 0, Math.PI*2); ctx.fill();
+
+      ctx.globalAlpha = 0.80 * pulse;
+      ctx.strokeStyle = "rgba(34,197,94,1)";
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(x, y, r*1.22, 0, Math.PI*2); ctx.stroke();
+      ctx.restore();
     }
 
     function drawPlayer(){
@@ -920,14 +1160,20 @@
 
       const y = player.y - player.z;
 
-      if (IMG.clara) drawCircleImage(IMG.clara, player.x, y, player.r);
+      const protectedMode = (game.lives >= 2);
+      const faceImg = (protectedMode && IMG.soufianeProtectClara) ? IMG.soufianeProtectClara : IMG.clara;
+
+      if (protectedMode) drawProtectionAura(player.x, y, player.r);
+
+      if (faceImg) drawCircleImage(faceImg, player.x, y, player.r);
       else{
         ctx.save();
         ctx.fillStyle = "rgba(22,211,200,.18)";
         ctx.beginPath(); ctx.arc(player.x,y,player.r,0,Math.PI*2); ctx.fill();
         ctx.restore();
       }
-      drawNameTag("Clara", player.x, y, player.r);
+
+      drawNameTag(protectedMode ? t("tags.claraProtected") : t("tags.clara"), player.x, y, player.r);
     }
 
     function drawHUD(){
@@ -963,31 +1209,32 @@
       const col4 = x + 650;
       const midY = y + barH/2;
 
-      ctx.fillText("Flowers", col1, midY - 10);
+      ctx.fillText(t("hud.flowers"), col1, midY - 10);
       ctx.font = "900 22px system-ui";
       ctx.fillText(String(game.flowers), col1, midY + 14);
 
       ctx.font = "800 18px system-ui";
-      ctx.fillText("Score", col2, midY - 10);
+      ctx.fillText(t("hud.score"), col2, midY - 10);
       ctx.font = "900 22px system-ui";
       ctx.fillText(String(game.score), col2, midY + 14);
 
       ctx.font = "800 18px system-ui";
-      ctx.fillText("Best", col3, midY - 10);
+      ctx.fillText(t("hud.best"), col3, midY - 10);
       ctx.font = "900 22px system-ui";
       ctx.fillText(String(best), col3, midY + 14);
 
       ctx.font = "800 18px system-ui";
-      ctx.fillText("Level", col4, midY - 10);
+      ctx.fillText(t("hud.level"), col4, midY - 10);
       ctx.font = "900 22px system-ui";
       ctx.fillText(String(game.level), col4, midY + 14);
 
       const right = x + w - 16;
       ctx.textAlign = "right";
       ctx.font = "800 18px system-ui";
-      ctx.fillText("Multiplier", right, midY - 10);
+      ctx.fillText(t("hud.mult"), right, midY - 10);
       ctx.font = "900 22px system-ui";
-      ctx.fillText("x" + game.mult.toFixed(1) + "   Lives " + game.lives + "/2", right, midY + 14);
+      const protectedBadge = (game.lives >= 2) ? (" • " + t("hud.protected")) : "";
+      ctx.fillText("x" + game.mult.toFixed(1) + "   " + t("hud.lives") + " " + game.lives + "/2" + protectedBadge, right, midY + 14);
 
       ctx.restore();
       ctx.textAlign = "left";
@@ -1001,13 +1248,13 @@
         ctx.fillRect(0, 0, W, H);
 
         ctx.fillStyle = "rgba(255,255,255,.98)";
-        ctx.font = "900 44px system-ui";
+        ctx.font = "900 40px system-ui";
         ctx.textAlign = "center";
-        ctx.fillText("Press Space to Start", W/2, H*0.50);
+        ctx.fillText(t("overlays.startTitle"), W/2, H*0.50);
 
         ctx.fillStyle = "rgba(255,255,255,.86)";
         ctx.font = "16px system-ui";
-        ctx.fillText("Left/Right: lane. Space: jump. P: pause.", W/2, H*0.50 + 34);
+        ctx.fillText(t("overlays.startSub"), W/2, H*0.50 + 34);
         ctx.restore();
       }
 
@@ -1019,11 +1266,11 @@
         ctx.fillStyle = "rgba(255,255,255,.98)";
         ctx.font = "900 46px system-ui";
         ctx.textAlign = "center";
-        ctx.fillText("Paused", W/2, H*0.50);
+        ctx.fillText(t("overlays.pausedTitle"), W/2, H*0.50);
 
         ctx.fillStyle = "rgba(255,255,255,.86)";
         ctx.font = "16px system-ui";
-        ctx.fillText("Press P to resume", W/2, H*0.50 + 34);
+        ctx.fillText(t("overlays.pausedSub"), W/2, H*0.50 + 34);
         ctx.restore();
       }
 
@@ -1035,11 +1282,11 @@
         ctx.fillStyle = "rgba(255,255,255,.98)";
         ctx.font = "900 52px system-ui";
         ctx.textAlign = "center";
-        ctx.fillText("Game Over", W/2, H/2 - 18);
+        ctx.fillText(t("overlays.overTitle"), W/2, H/2 - 18);
 
         ctx.fillStyle = "rgba(255,255,255,.86)";
         ctx.font = "16px system-ui";
-        ctx.fillText("Press Space to restart", W/2, H/2 + 22);
+        ctx.fillText(t("overlays.overSub"), W/2, H/2 + 22);
         ctx.restore();
       }
     }
@@ -1083,6 +1330,7 @@
     }
 
     // init
+    setLang("fr");
     restart(false);
     loadAssets().then(() => requestAnimationFrame(loop));
   </script>
