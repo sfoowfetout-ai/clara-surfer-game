@@ -1,0 +1,1090 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Clara Runner</title>
+  <style>
+    :root{
+      --txtInv:rgba(255,255,255,.97);
+      --mutedInv:rgba(255,255,255,.80);
+      --shadow: 0 24px 70px rgba(0,0,0,.40);
+      --radius: 18px;
+      --stroke: rgba(255,255,255,.22);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      color:var(--txtInv);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:22px;
+      background:
+        radial-gradient(1200px 800px at 12% 18%, rgba(125,211,252,.55), transparent 62%),
+        radial-gradient(1100px 750px at 88% 20%, rgba(167,139,250,.50), transparent 60%),
+        radial-gradient(1000px 700px at 55% 85%, rgba(251,113,133,.40), transparent 60%),
+        radial-gradient(900px 600px at 40% 92%, rgba(251,191,36,.35), transparent 60%),
+        linear-gradient(180deg, #081028, #0d1a33);
+    }
+    .wrap{ width:min(1120px, 100%); display:grid; gap:12px; }
+    .card{
+      border-radius: var(--radius);
+      overflow:hidden;
+      box-shadow: var(--shadow);
+      position:relative;
+      background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.06));
+      border:1px solid var(--stroke);
+      backdrop-filter: blur(10px);
+    }
+    .topbar{
+      height:10px;
+      background: repeating-linear-gradient(90deg,
+        rgba(255,47,90,.92) 0 32px,
+        rgba(255,209,102,.92) 32px 64px,
+        rgba(22,211,200,.92) 64px 96px
+      );
+    }
+    header{
+      padding:16px 18px 10px;
+      display:flex;
+      align-items:flex-start;
+      justify-content:space-between;
+      gap:12px;
+      flex-wrap:wrap;
+    }
+    .title h1{ margin:0 0 6px; font-size: clamp(22px, 2.2vw, 32px); letter-spacing:-.02em; line-height:1.1; }
+    .title p{ margin:0; color:var(--mutedInv); font-size:14px; line-height:1.5; max-width: 900px; }
+    .chips{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:flex-end; }
+    .chip{
+      border:1px solid rgba(255,255,255,.26);
+      background: rgba(0,0,0,.16);
+      padding:7px 10px;
+      border-radius:999px;
+      font-size:12.5px;
+      color: rgba(255,255,255,.90);
+      user-select:none;
+      white-space:nowrap;
+    }
+    canvas{
+      width:100%;
+      height:auto;
+      display:block;
+      border-top:1px solid rgba(255,255,255,.14);
+      border-bottom:1px solid rgba(255,255,255,.14);
+      background:
+        radial-gradient(1100px 520px at 50% 35%, rgba(255,255,255,.10), transparent 60%),
+        linear-gradient(180deg, rgba(255,255,255,.05), rgba(0,0,0,.10));
+    }
+    .footer{
+      padding:12px 18px 16px;
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      flex-wrap:wrap;
+      color: rgba(255,255,255,.88);
+      font-size:12.5px;
+    }
+    .hint{ opacity:.92; font-size:12px; color: rgba(255,255,255,.78); max-width: 720px; }
+    .buttons{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    button{
+      border:1px solid rgba(255,255,255,.28);
+      background: rgba(0,0,0,.14);
+      color: rgba(255,255,255,.97);
+      padding:9px 12px;
+      border-radius:999px;
+      cursor:pointer;
+      font-weight:800;
+      letter-spacing:-.01em;
+      transition: transform .08s ease, background .2s ease, border-color .2s ease;
+    }
+    button:hover{ background: rgba(255,255,255,.12); }
+    button:active{ transform: scale(.98); }
+    .primary{ background: rgba(255,47,90,.20); border-color: rgba(255,47,90,.45); }
+    .primary:hover{ background: rgba(255,47,90,.30); border-color: rgba(255,47,90,.60); }
+  </style>
+</head>
+
+<body>
+  <main class="wrap">
+    <section class="card">
+      <div class="topbar"></div>
+
+      <header>
+        <div class="title">
+          <h1>Clara Runner</h1>
+          <p>
+            Left/Right: change lane. Space: start, jump, restart. P: pause.
+            Flowers give points + combo. Soufiane gives a second life (max 2).
+          </p>
+        </div>
+        <div class="chips">
+          <span class="chip">Left/Right: lane</span>
+          <span class="chip">Space: start/jump/restart</span>
+          <span class="chip">P: pause</span>
+        </div>
+      </header>
+
+      <canvas id="game" width="1100" height="640"></canvas>
+
+      <div class="footer">
+        <div class="hint" id="hint"></div>
+        <div class="buttons">
+          <button class="primary" id="btnRestart">Restart</button>
+          <button id="btnMusic">Play music</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // bump if cache issues
+    const ASSET_VERSION = "v61";
+
+    const ASSETS = {
+      clara: `clara.png?${ASSET_VERSION}`,
+      fleurs: `fleurs.png?${ASSET_VERSION}`,
+      soufiane: `soufiane.png?${ASSET_VERSION}`,
+      obstacleCandidates: [
+        `ahmed.png?${ASSET_VERSION}`,
+        `badvibes.png?${ASSET_VERSION}`,
+        `obstacle.png?${ASSET_VERSION}`
+      ],
+      music: `music.mp3?${ASSET_VERSION}`
+    };
+
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const ui = {
+      hint: document.getElementById("hint"),
+      btnRestart: document.getElementById("btnRestart"),
+      btnMusic: document.getElementById("btnMusic"),
+    };
+
+    const W = canvas.width, H = canvas.height;
+
+    const BEST_KEY = "clara_runner_best_v61";
+    let best = Number(localStorage.getItem(BEST_KEY) || 0);
+
+    // Audio
+    const audio = new Audio();
+    audio.loop = true;
+    audio.preload = "auto";
+    audio.src = ASSETS.music;
+    let musicReady = false;
+    audio.addEventListener("canplaythrough", () => musicReady = true);
+    audio.addEventListener("error", () => musicReady = false);
+
+    // Images
+    function loadImage(src){
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve({ ok:true, img, src });
+        img.onerror = () => resolve({ ok:false, img:null, src });
+        img.src = src;
+      });
+    }
+
+    const IMG = { clara:null, fleurs:null, soufiane:null, obstacle:null, obstacleSrc:"" };
+
+    async function loadAssets(){
+      const rClara = await loadImage(ASSETS.clara);
+      const rFleurs = await loadImage(ASSETS.fleurs);
+      const rSouf = await loadImage(ASSETS.soufiane);
+
+      let rObs = null;
+      for (const s of ASSETS.obstacleCandidates){
+        const rr = await loadImage(s);
+        if (rr.ok){ rObs = rr; break; }
+      }
+      if (!rObs) rObs = { ok:false, img:null, src:"(none)" };
+
+      IMG.clara = rClara.ok ? rClara.img : null;
+      IMG.fleurs = rFleurs.ok ? rFleurs.img : null;
+      IMG.soufiane = rSouf.ok ? rSouf.img : null;
+      IMG.obstacle = rObs.ok ? rObs.img : null;
+      IMG.obstacleSrc = rObs.ok ? rObs.src : "";
+
+      const problems = [];
+      if (!IMG.clara) problems.push("Missing clara.png");
+      if (!IMG.fleurs) problems.push("Missing fleurs.png");
+      if (!IMG.soufiane) problems.push("Missing soufiane.png");
+      if (!IMG.obstacle) problems.push("Missing obstacle image (ahmed/badvibes/obstacle)");
+
+      ui.hint.textContent = problems.length ? problems.join(" | ") : ("Obstacle loaded: " + IMG.obstacleSrc.split("?")[0]);
+    }
+
+    // Perspective road
+    const road = {
+      cx: W/2,
+      topY: 110,
+      botY: H - 58,
+      topW: W * 0.15,
+      botW: W * 0.80,
+      curbPad: 26
+    };
+    const lanes = [-1, 0, 1];
+    const laneIndex = (lane) => lane === -1 ? 0 : (lane === 0 ? 1 : 2);
+
+    function roadWAt(y){
+      const t = (y - road.topY) / (road.botY - road.topY);
+      return road.topW + t*(road.botW - road.topW);
+    }
+    function roadLeftAt(y){
+      const w = roadWAt(y);
+      return road.cx - w/2;
+    }
+    function laneX(lane, y){
+      const left = roadLeftAt(y);
+      const w = roadWAt(y);
+      const lw = w/3;
+      return left + lw*(laneIndex(lane) + 0.5);
+    }
+
+    // IMPORTANT: force "already separated lanes" at spawn (avoid center-looking spawn)
+    const SPAWN_SEPARATION_Y = road.topY + 170;
+    function entityX(lane, y){
+      return laneX(lane, Math.max(y, SPAWN_SEPARATION_Y));
+    }
+
+    // Helpers
+    function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+    function rand(a,b){ return a + Math.random()*(b-a); }
+    function lerp(a,b,t){ return a + (b-a)*t; }
+    function circleHit(ax, ay, ar, bx, by, br){
+      const dx = ax-bx, dy = ay-by;
+      return (dx*dx + dy*dy) <= (ar+br)*(ar+br);
+    }
+
+    // Game state (easier + soufiane more likely)
+    const game = {
+      state: "start",
+      lastT: performance.now(),
+      t: 0,
+      timeAlive: 0,
+
+      scroll: 0,
+      speed: 240,
+      spawnTimer: 0,
+      spawnEvery: 1.08,
+
+      score: 0,
+      flowers: 0,
+      level: 1,
+
+      mult: 1.0,
+      combo: 0,
+      lastFlowerTime: 0,
+
+      lives: 1,
+      invuln: 0,
+      shake: 0,
+
+      lastLifeGainTime: -999,
+      hudPulse: 0,
+
+      // guarantee a Soufiane sometimes (if still 1 life)
+      lastLifeSpawnAttempt: 0
+    };
+
+    // Player
+    const player = {
+      lane: 0,
+      y: H - 180,
+      x: laneX(0, H - 180),
+      r: 36,
+
+      switching: false,
+      fromLane: 0,
+      toLane: 0,
+      switchT: 0,
+      switchDuration: 0.085,
+
+      jumping: false,
+      z: 0,
+      vz: 0,
+      gravity: 2850,
+      jumpPower: 1080,
+    };
+
+    // Entities
+    let obstacles = [];
+    let pickups = []; // {type:"flower"|"life", lane, y}
+
+    // Controls
+    function requestLane(delta){
+      if (game.state !== "play") return;
+      const idx = lanes.indexOf(player.lane);
+      const next = lanes[Math.max(0, Math.min(2, idx + delta))];
+      if (next === player.lane) return;
+
+      player.switching = true;
+      player.fromLane = player.lane;
+      player.toLane = next;
+      player.switchT = 0;
+      player.lane = next;
+    }
+    function tryJump(){
+      if (game.state !== "play") return;
+      if (player.jumping) return;
+      player.jumping = true;
+      player.vz = player.jumpPower;
+    }
+    function togglePause(){
+      if (game.state === "play") game.state = "pause";
+      else if (game.state === "pause") game.state = "play";
+    }
+
+    function restart(toPlay){
+      obstacles = [];
+      pickups = [];
+
+      game.state = "start";
+      game.scroll = 0;
+      game.speed = 240;
+      game.spawnTimer = 0;
+      game.spawnEvery = 1.08;
+
+      game.score = 0;
+      game.flowers = 0;
+      game.level = 1;
+
+      game.mult = 1.0;
+      game.combo = 0;
+      game.lastFlowerTime = 0;
+
+      game.lives = 1;
+      game.invuln = 0;
+      game.shake = 0;
+
+      game.lastLifeGainTime = -999;
+      game.hudPulse = 0;
+      game.timeAlive = 0;
+      game.lastLifeSpawnAttempt = 0;
+
+      player.lane = 0;
+      player.x = laneX(0, player.y);
+      player.switching = false;
+      player.jumping = false;
+      player.z = 0;
+      player.vz = 0;
+
+      if (toPlay) game.state = "play";
+    }
+
+    function onHit(){
+      if (game.invuln > 0) return;
+
+      if (game.lives > 1){
+        game.lives -= 1;
+        game.invuln = 1.25;
+        game.shake = 10;
+        game.combo = 0;
+        game.mult = 1.0;
+        obstacles = obstacles.filter(o => o.y < road.topY + 40 || o.y > player.y + 90);
+        return;
+      }
+
+      game.state = "over";
+      game.shake = 12;
+
+      if (game.score > best){
+        best = game.score;
+        localStorage.setItem(BEST_KEY, String(best));
+      }
+    }
+
+    window.addEventListener("keydown", (e) => {
+      const k = (e.key || "").toLowerCase();
+
+      if (k === "arrowleft") requestLane(-1);
+      if (k === "arrowright") requestLane(+1);
+
+      if (k === "p"){
+        if (game.state === "play" || game.state === "pause") togglePause();
+      }
+
+      if (k === " "){
+        e.preventDefault();
+
+        if (game.state === "start"){
+          game.state = "play";
+          return;
+        }
+        if (game.state === "over"){
+          restart(true);
+          return;
+        }
+        if (game.state === "play"){
+          tryJump();
+          return;
+        }
+      }
+    });
+
+    ui.btnRestart.addEventListener("click", () => restart(true));
+
+    ui.btnMusic.addEventListener("click", async () => {
+      if (!musicReady){
+        ui.hint.textContent = (ui.hint.textContent ? ui.hint.textContent + " | " : "") + "No music.mp3 found";
+        return;
+      }
+      if (audio.paused){
+        try { await audio.play(); ui.btnMusic.textContent = "Stop music"; }
+        catch { ui.hint.textContent = "Click again to enable audio"; }
+      } else {
+        audio.pause();
+        ui.btnMusic.textContent = "Play music";
+      }
+    });
+
+    // Easier ramp
+    function updateDifficulty(dt){
+      game.timeAlive += dt;
+
+      game.level = clamp(1 + Math.floor(game.timeAlive / 14), 1, 60);
+
+      const k = clamp(game.timeAlive / 110, 0, 1); // slower ramp
+      game.speed = 240 + k * 340;                  // 240 -> 580
+      game.spawnEvery = 1.08 - k * 0.32;           // 1.08 -> 0.76
+
+      const targetMult = 1 + clamp(game.combo / 18, 0, 2.8);
+      game.mult = lerp(game.mult, targetMult, 0.07);
+
+      game.score += Math.floor(dt * 13 * game.mult);
+    }
+
+    function spawnPattern(){
+      const lvl = game.level;
+
+      const l1 = lanes[Math.floor(Math.random()*3)];
+      let l2 = l1; while (l2 === l1) l2 = lanes[Math.floor(Math.random()*3)];
+
+      // Spawn Ahmed directly "already in lane"
+      obstacles.push({ lane:l1, y: road.topY - 80, r:16 });
+
+      // double obstacles: even rarer
+      const pDouble = clamp(0.02 + (lvl-14)*0.010, 0, 0.22);
+      if (lvl >= 16 && Math.random() < pDouble){
+        obstacles.push({ lane:l2, y: road.topY - 135, r:16 });
+      }
+
+      // two-lane block: very rare and late
+      const pTwoBlocked = clamp(0 + (lvl-34)*0.005, 0, 0.08);
+      if (lvl >= 36 && Math.random() < pTwoBlocked){
+        const safe = lanes[Math.floor(Math.random()*3)];
+        for (const ln of lanes){
+          if (ln !== safe) obstacles.push({ lane:ln, y: road.topY - 195, r:16 });
+        }
+      }
+
+      // Flowers
+      if (Math.random() < 0.95){
+        const lane = Math.random() < 0.55 ? l2 : l1;
+        const count = (lvl < 18) ? 2 : (lvl < 36 ? 3 : 4);
+        for (let i=0;i<count;i++){
+          pickups.push({ type:"flower", lane, y: road.topY - 160 - i*54, r:12 });
+        }
+      }
+
+      // Soufiane life: more common + guarantee logic also below
+      const lifeCooldownOk = (game.t - game.lastLifeGainTime) > 6.0;
+      if (lvl >= 8 && lifeCooldownOk && Math.random() < 0.16){
+        const lane = lanes[Math.floor(Math.random()*3)];
+        pickups.push({ type:"life", lane, y: road.topY - 230, r:12, blinkPhase: Math.random()*10 });
+        game.lastLifeSpawnAttempt = game.t;
+      }
+    }
+
+    function maybeGuaranteeLife(){
+      if (game.lives >= 2) return;
+
+      const cooldownOk = (game.t - game.lastLifeGainTime) > 6.0;
+      const noLifeForAWhile = (game.t - game.lastLifeSpawnAttempt) > 18.0;
+      const enoughTimeAlive = game.timeAlive > 16.0;
+
+      if (cooldownOk && noLifeForAWhile && enoughTimeAlive){
+        const lane = lanes[Math.floor(Math.random()*3)];
+        pickups.push({ type:"life", lane, y: road.topY - 240, r:12, blinkPhase: Math.random()*10 });
+        game.lastLifeSpawnAttempt = game.t;
+      }
+    }
+
+    function updatePlayer(dt){
+      if (player.switching){
+        player.switchT += dt;
+        const a = Math.min(1, player.switchT / player.switchDuration);
+        const fromX = laneX(player.fromLane, player.y);
+        const toX = laneX(player.toLane, player.y);
+        const eased = 1 - Math.pow(1-a, 3);
+        player.x = fromX + (toX - fromX) * eased;
+        if (a >= 1) player.switching = false;
+      } else {
+        player.x = laneX(player.lane, player.y);
+      }
+
+      if (player.jumping){
+        player.z += player.vz * dt;
+        player.vz -= player.gravity * dt;
+        if (player.z <= 0){
+          player.z = 0;
+          player.vz = 0;
+          player.jumping = false;
+        }
+      }
+
+      if (game.invuln > 0) game.invuln = Math.max(0, game.invuln - dt);
+      if (game.shake > 0) game.shake = Math.max(0, game.shake - 40*dt);
+      if (game.hudPulse > 0) game.hudPulse = Math.max(0, game.hudPulse - dt);
+    }
+
+    function updateWorld(dt){
+      if (game.state !== "play") return;
+
+      updateDifficulty(dt);
+      game.scroll += game.speed * dt;
+
+      game.spawnTimer += dt;
+      if (game.spawnTimer >= game.spawnEvery){
+        game.spawnTimer = 0;
+        spawnPattern();
+      }
+
+      // sometimes guarantee a Soufiane if too rare
+      maybeGuaranteeLife();
+
+      // Obstacles
+      for (let i=obstacles.length-1;i>=0;i--){
+        const o = obstacles[i];
+        o.y += game.speed * dt;
+
+        // JUMP FIX: you are only hittable when close to ground
+        const hittable = (player.z < 42) && (game.invuln <= 0); // was 74 -> now much easier
+        const ox = entityX(o.lane, o.y);
+        const py = player.y - player.z;
+
+        // smaller hitbox during jump transition as well
+        const pr = player.jumping ? player.r*0.68 : player.r*0.82;
+
+        if (hittable && circleHit(player.x, py, pr, ox, o.y, (o.r||18)*0.82)){
+          onHit();
+          obstacles.splice(i,1);
+          continue;
+        }
+        if (o.y > H + 170) obstacles.splice(i,1);
+      }
+
+      // Pickups
+      for (let i=pickups.length-1;i>=0;i--){
+        const p = pickups[i];
+        p.y += game.speed * dt;
+
+        const cx = entityX(p.lane, p.y);
+        const px = player.x;
+        const py = player.y - player.z;
+
+        const persp = (p.y - road.topY) / (road.botY - road.topY);
+        const rr = (10 + persp*16) * 1.05;
+
+        if (circleHit(px, py, player.r*0.78, cx, p.y, rr)){
+          if (p.type === "flower"){
+            game.flowers += 1;
+            game.combo += 1.0;
+            game.lastFlowerTime = game.t;
+
+            const bonus = Math.floor((160 + game.level*2) * game.mult);
+            game.score += bonus;
+            game.hudPulse = 0.30;
+
+          } else {
+            if (game.lives < 2){
+              game.lives = 2;
+              game.invuln = Math.max(game.invuln, 0.45);
+              game.lastLifeGainTime = game.t;
+              game.hudPulse = 0.40;
+            } else {
+              game.score += 250;
+              game.lastLifeGainTime = game.t;
+            }
+          }
+
+          pickups.splice(i,1);
+          continue;
+        }
+        if (p.y > H + 170) pickups.splice(i,1);
+      }
+
+      // Combo decay
+      if (game.t - game.lastFlowerTime > 1.7){
+        game.combo = Math.max(0, game.combo - dt*1.0);
+      }
+    }
+
+    // Drawing
+    function roundRect(x, y, w, h, r){
+      const rr = Math.min(r, w/2, h/2);
+      ctx.beginPath();
+      ctx.moveTo(x+rr, y);
+      ctx.arcTo(x+w, y, x+w, y+h, rr);
+      ctx.arcTo(x+w, y+h, x, y+h, rr);
+      ctx.arcTo(x, y+h, x, y, rr);
+      ctx.arcTo(x, y, x+w, y, rr);
+      ctx.closePath();
+    }
+
+    function drawCircleImage(img, x, y, r){
+      const size = r * 2.35;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI*2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(img, x - size/2, y - size/2, size, size);
+      ctx.restore();
+
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,255,255,.25)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI*2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawNameTag(name, x, y, r){
+      ctx.save();
+      ctx.font = "800 14px system-ui";
+      const textW = ctx.measureText(name).width;
+      const w = textW + 20;
+      const h = 22;
+      const bx = x - w/2;
+      const by = y - r - 30;
+
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = "rgba(0,0,0,.40)";
+      ctx.strokeStyle = "rgba(255,255,255,.18)";
+      ctx.lineWidth = 1;
+      roundRect(bx, by, w, h, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "rgba(255,255,255,.96)";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(name, x, by + h/2);
+
+      ctx.restore();
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+    }
+
+    function drawSky(){
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0.00, "rgba(125,211,252,.20)");
+      g.addColorStop(0.45, "rgba(167,139,250,.14)");
+      g.addColorStop(0.80, "rgba(251,113,133,.10)");
+      g.addColorStop(1.00, "rgba(0,0,0,.05)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0,0,W,H);
+    }
+
+    function drawRoadAndSidewalk(){
+      const topL = { x: road.cx - road.topW/2, y: road.topY };
+      const topR = { x: road.cx + road.topW/2, y: road.topY };
+      const botL = { x: road.cx - road.botW/2, y: road.botY };
+      const botR = { x: road.cx + road.botW/2, y: road.botY };
+
+      ctx.save();
+
+      // sidewalks glow
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = "rgba(255,255,255,1)";
+      ctx.beginPath();
+      ctx.moveTo(topL.x - 10, topL.y);
+      ctx.lineTo(topL.x + 2, topL.y);
+      ctx.lineTo(botL.x + 2, botL.y);
+      ctx.lineTo(botL.x - road.curbPad, botL.y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(topR.x - 2, topR.y);
+      ctx.lineTo(topR.x + 10, topR.y);
+      ctx.lineTo(botR.x + road.curbPad, botR.y);
+      ctx.lineTo(botR.x - 2, botR.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // sidewalk main
+      ctx.fillStyle = "rgba(255,255,255,.10)";
+      ctx.beginPath();
+      ctx.moveTo(topL.x - 12, topL.y);
+      ctx.lineTo(topL.x + 2, topL.y);
+      ctx.lineTo(botL.x + 2, botL.y);
+      ctx.lineTo(botL.x - road.curbPad, botL.y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(topR.x - 2, topR.y);
+      ctx.lineTo(topR.x + 12, topR.y);
+      ctx.lineTo(botR.x + road.curbPad, botR.y);
+      ctx.lineTo(botR.x - 2, botR.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // road
+      ctx.fillStyle = "rgba(0,0,0,.20)";
+      ctx.beginPath();
+      ctx.moveTo(topL.x, topL.y);
+      ctx.lineTo(topR.x, topR.y);
+      ctx.lineTo(botR.x, botR.y);
+      ctx.lineTo(botL.x, botL.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // edge
+      ctx.strokeStyle = "rgba(255,255,255,.22)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(topL.x, topL.y);
+      ctx.lineTo(topR.x, topR.y);
+      ctx.lineTo(botR.x, botR.y);
+      ctx.lineTo(botL.x, botL.y);
+      ctx.closePath();
+      ctx.stroke();
+
+      // dashes
+      ctx.strokeStyle = "rgba(255,255,255,.26)";
+      ctx.lineWidth = 2;
+      const dash = 22, gap = 18;
+      const offset = (game.t * game.speed * 0.11) % (dash+gap);
+      ctx.setLineDash([dash, gap]);
+      ctx.lineDashOffset = -offset;
+
+      const step = 16;
+      for (let y = road.topY; y <= road.botY; y += step){
+        const left = roadLeftAt(y);
+        const w = roadWAt(y);
+        const lw = w/3;
+        const x1 = left + lw;
+        const x2 = left + lw*2;
+        const persp = (y - road.topY) / (road.botY - road.topY);
+        const seg = 10 + persp*26;
+
+        ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x1, y + seg); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x2, y); ctx.lineTo(x2, y + seg); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      ctx.restore();
+    }
+
+    function drawLamps(){
+      const count = 18;
+      for (let i=0;i<count;i++){
+        const base = road.topY + 70 + (i*(road.botY-road.topY-160)/(count-1));
+        const yy = base + ((game.scroll * 0.28) % 240) * 0.12;
+
+        const persp = (yy - road.topY) / (road.botY - road.topY);
+        const scale = 0.55 + persp*0.95;
+
+        const left = roadLeftAt(yy);
+        const w = roadWAt(yy);
+        const curb = 6 + persp * (road.curbPad - 6);
+
+        const side = (i % 2 === 0) ? -1 : 1;
+        const edgeX = side < 0 ? (left - curb) : (left + w + curb);
+        const x = edgeX + (side < 0 ? -10*scale : 10*scale);
+
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.strokeStyle = "rgba(255,255,255,.24)";
+        ctx.lineWidth = 2;
+
+        ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x, yy - 85*scale); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, yy - 70*scale); ctx.lineTo(x + (side < 0 ? 26*scale : -26*scale), yy - 60*scale); ctx.stroke();
+
+        const lx = x + (side < 0 ? 30*scale : -30*scale);
+        const ly = yy - 58*scale;
+        const grd = ctx.createRadialGradient(lx, ly, 3, lx, ly, 34*scale);
+        grd.addColorStop(0, "rgba(255,209,102,.22)");
+        grd.addColorStop(1, "rgba(255,209,102,0)");
+        ctx.fillStyle = grd;
+        ctx.beginPath(); ctx.arc(lx, ly, 34*scale, 0, Math.PI*2); ctx.fill();
+
+        ctx.restore();
+      }
+    }
+
+    function drawObstacle(o){
+      const persp = (o.y - road.topY) / (road.botY - road.topY);
+      const r = 14 + persp * 32;
+      o.r = r;
+
+      const x = entityX(o.lane, o.y);
+
+      if (IMG.obstacle) drawCircleImage(IMG.obstacle, x, o.y, r);
+      else{
+        ctx.save();
+        ctx.fillStyle = "rgba(255,47,90,.18)";
+        ctx.beginPath(); ctx.arc(x,o.y,r,0,Math.PI*2); ctx.fill();
+        ctx.restore();
+      }
+      drawNameTag("Ahmed", x, o.y, r);
+    }
+
+    function drawLifeHighlight(x, y, r, blink){
+      // green ring + blink + glow
+      const pulse = 0.55 + 0.45*Math.sin(game.t*10);
+      const a = blink ? pulse : 0.9;
+
+      ctx.save();
+      // glow
+      ctx.globalAlpha = 0.22 * a;
+      const g = ctx.createRadialGradient(x, y, r*0.2, x, y, r*2.4);
+      g.addColorStop(0, "rgba(34,197,94,.45)");
+      g.addColorStop(1, "rgba(34,197,94,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, r*2.3, 0, Math.PI*2); ctx.fill();
+
+      // ring
+      ctx.globalAlpha = 0.85 * a;
+      ctx.strokeStyle = "rgba(34,197,94,1)";
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(x, y, r*1.15, 0, Math.PI*2); ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawPickup(p){
+      const persp = (p.y - road.topY) / (road.botY - road.topY);
+      const r = 10 + persp*16;
+
+      const x = entityX(p.lane, p.y);
+
+      if (p.type === "life"){
+        const blink = true;
+        drawLifeHighlight(x, p.y, r, blink);
+      } else {
+        // flower glow (soft)
+        ctx.save();
+        ctx.globalAlpha = 0.16;
+        const g = ctx.createRadialGradient(x, p.y, r*0.2, x, p.y, r*2.0);
+        g.addColorStop(0, "rgba(255,209,102,.40)");
+        g.addColorStop(1, "rgba(255,209,102,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, p.y, r*2.0, 0, Math.PI*2); ctx.fill();
+        ctx.restore();
+      }
+
+      if (p.type === "flower"){
+        if (IMG.fleurs) drawCircleImage(IMG.fleurs, x, p.y, r);
+        else{
+          ctx.save(); ctx.fillStyle="rgba(255,209,102,.85)";
+          ctx.beginPath(); ctx.arc(x,p.y,r,0,Math.PI*2); ctx.fill(); ctx.restore();
+        }
+      } else {
+        // blink the Soufiane icon too
+        const pulse = 0.55 + 0.45*Math.sin(game.t*12 + (p.blinkPhase||0));
+        ctx.save();
+        ctx.globalAlpha = 0.55 + 0.45*pulse;
+        if (IMG.soufiane) drawCircleImage(IMG.soufiane, x, p.y, r);
+        else{
+          ctx.fillStyle="rgba(34,197,94,.85)";
+          ctx.beginPath(); ctx.arc(x,p.y,r,0,Math.PI*2); ctx.fill();
+        }
+        ctx.restore();
+
+        drawNameTag("Soufiane", x, p.y, r);
+      }
+    }
+
+    function drawPlayer(){
+      const shadowScale = clamp(1 - (player.z / 210), 0.55, 1);
+
+      ctx.save();
+      ctx.globalAlpha = 0.26;
+      ctx.fillStyle = "rgba(0,0,0,.55)";
+      ctx.beginPath();
+      ctx.ellipse(player.x, player.y + 28, 38*shadowScale, 13*shadowScale, 0, 0, Math.PI*2);
+      ctx.fill();
+      ctx.restore();
+
+      const blink = (game.invuln > 0) ? (Math.sin(game.t*22) > 0) : true;
+      if (!blink) return;
+
+      const y = player.y - player.z;
+
+      if (IMG.clara) drawCircleImage(IMG.clara, player.x, y, player.r);
+      else{
+        ctx.save();
+        ctx.fillStyle = "rgba(22,211,200,.18)";
+        ctx.beginPath(); ctx.arc(player.x,y,player.r,0,Math.PI*2); ctx.fill();
+        ctx.restore();
+      }
+      drawNameTag("Clara", player.x, y, player.r);
+    }
+
+    function drawHUD(){
+      const pad = 16;
+      const barH = 56;
+      const x = pad, y = pad;
+      const w = W - pad*2;
+
+      ctx.save();
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = "rgba(0,0,0,.22)";
+      ctx.strokeStyle = "rgba(255,255,255,.18)";
+      ctx.lineWidth = 1;
+      roundRect(x, y, w, barH, 16);
+      ctx.fill();
+      ctx.stroke();
+
+      if (game.hudPulse > 0){
+        ctx.globalAlpha = 0.18 * (game.hudPulse / 0.40);
+        ctx.fillStyle = "rgba(255,209,102,1)";
+        roundRect(x, y, w, barH, 16);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      ctx.fillStyle = "rgba(255,255,255,.96)";
+      ctx.font = "800 18px system-ui";
+      ctx.textBaseline = "middle";
+
+      const col1 = x + 16;
+      const col2 = x + 270;
+      const col3 = x + 470;
+      const col4 = x + 650;
+      const midY = y + barH/2;
+
+      ctx.fillText("Flowers", col1, midY - 10);
+      ctx.font = "900 22px system-ui";
+      ctx.fillText(String(game.flowers), col1, midY + 14);
+
+      ctx.font = "800 18px system-ui";
+      ctx.fillText("Score", col2, midY - 10);
+      ctx.font = "900 22px system-ui";
+      ctx.fillText(String(game.score), col2, midY + 14);
+
+      ctx.font = "800 18px system-ui";
+      ctx.fillText("Best", col3, midY - 10);
+      ctx.font = "900 22px system-ui";
+      ctx.fillText(String(best), col3, midY + 14);
+
+      ctx.font = "800 18px system-ui";
+      ctx.fillText("Level", col4, midY - 10);
+      ctx.font = "900 22px system-ui";
+      ctx.fillText(String(game.level), col4, midY + 14);
+
+      const right = x + w - 16;
+      ctx.textAlign = "right";
+      ctx.font = "800 18px system-ui";
+      ctx.fillText("Multiplier", right, midY - 10);
+      ctx.font = "900 22px system-ui";
+      ctx.fillText("x" + game.mult.toFixed(1) + "   Lives " + game.lives + "/2", right, midY + 14);
+
+      ctx.restore();
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+    }
+
+    function drawOverlay(){
+      if (game.state === "start"){
+        ctx.save();
+        ctx.fillStyle = "rgba(0,0,0,.10)";
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.fillStyle = "rgba(255,255,255,.98)";
+        ctx.font = "900 44px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText("Press Space to Start", W/2, H*0.50);
+
+        ctx.fillStyle = "rgba(255,255,255,.86)";
+        ctx.font = "16px system-ui";
+        ctx.fillText("Left/Right: lane. Space: jump. P: pause.", W/2, H*0.50 + 34);
+        ctx.restore();
+      }
+
+      if (game.state === "pause"){
+        ctx.save();
+        ctx.fillStyle = "rgba(0,0,0,.16)";
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.fillStyle = "rgba(255,255,255,.98)";
+        ctx.font = "900 46px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText("Paused", W/2, H*0.50);
+
+        ctx.fillStyle = "rgba(255,255,255,.86)";
+        ctx.font = "16px system-ui";
+        ctx.fillText("Press P to resume", W/2, H*0.50 + 34);
+        ctx.restore();
+      }
+
+      if (game.state === "over"){
+        ctx.save();
+        ctx.fillStyle = "rgba(0,0,0,.20)";
+        ctx.fillRect(0, H/2 - 92, W, 184);
+
+        ctx.fillStyle = "rgba(255,255,255,.98)";
+        ctx.font = "900 52px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText("Game Over", W/2, H/2 - 18);
+
+        ctx.fillStyle = "rgba(255,255,255,.86)";
+        ctx.font = "16px system-ui";
+        ctx.fillText("Press Space to restart", W/2, H/2 + 22);
+        ctx.restore();
+      }
+    }
+
+    function render(){
+      let sx = 0, sy = 0;
+      if (game.shake > 0){
+        sx = rand(-game.shake, game.shake);
+        sy = rand(-game.shake, game.shake);
+      }
+
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.clearRect(-60, -60, W+120, H+120);
+
+      drawSky();
+      drawRoadAndSidewalk();
+      drawLamps();
+
+      for (const p of pickups) drawPickup(p);
+      for (const o of obstacles) drawObstacle(o);
+
+      drawPlayer();
+      drawHUD();
+      drawOverlay();
+
+      ctx.restore();
+    }
+
+    function loop(now){
+      const dt = Math.min(0.033, (now - game.lastT)/1000);
+      game.lastT = now;
+      game.t += dt;
+
+      if (game.state !== "pause"){
+        updatePlayer(dt);
+        updateWorld(dt);
+      }
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    // init
+    restart(false);
+    loadAssets().then(() => requestAnimationFrame(loop));
+  </script>
+</body>
+</html>
